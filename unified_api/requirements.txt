@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+crewai
+langchain-openai
+pydantic
+pypdf
+PyPDF2
+docx2txt
+streamlit
+python-multipart

@@ -1,0 +1,165 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: resume_helper_postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-resume_helper}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8 --lc-collate=C --lc-ctype=C"
+    ports:
+      - "${POSTGRES_PORT:-5435}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-resume_helper}"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - auth-builder_default
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  unified-api:
+    build:
+      context: ./unified_api
+      dockerfile: Dockerfile
+    container_name: resume_helper_unified_api
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o-mini}
+      - NODE_ENV=${NODE_ENV:-production}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    ports:
+      - "${UNIFIED_API_PORT:-5010}:5010"
+    restart: unless-stopped
+    networks:
+      - auth-builder_default
+    # healthcheck:
+    #   test: ["CMD", "curl", "-f", "http://localhost:5010/health"]
+    #   interval: 30s
+    #   timeout: 10s
+    #   retries: 3
+    #   start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '1.0'
+        reservations:
+          memory: 512M
+          cpus: '0.5'
+
+  backend_rp:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: resume_helper_backend
+    ports:
+      - "${BACKEND_PORT:-5004}:5004"
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - PORT=5004
+      - ALLOW_ORIGIN=${ALLOW_ORIGIN:-https://core.sigmatext.ai}
+      - DATABASE_URL=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-resume_helper}
+      - PGSSLMODE=${PGSSLMODE:-disable}
+      - AUTH_BASE_URL=${AUTH_BASE_URL:-http://backend:3000}
+      - CREW_API_URL=${CREW_API_URL}
+      - CREW_API_KEY=${CREW_API_KEY}
+      - UNIFIED_API_URL=http://unified-api:5010
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - DEFAULT_SMTP_HOST=${DEFAULT_SMTP_HOST:-smtp.gmail.com}
+      - DEFAULT_SMTP_PORT=${DEFAULT_SMTP_PORT:-465}
+      - DEFAULT_SMTP_SECURE=${DEFAULT_SMTP_SECURE:-true}
+      - DEFAULT_SMTP_USER=${DEFAULT_SMTP_USER}
+      - DEFAULT_SMTP_PASS=${DEFAULT_SMTP_PASS}
+      - DEFAULT_SMTP_REQUIRE_TLS=${DEFAULT_SMTP_REQUIRE_TLS:-true}
+      - DEFAULT_SMTP_AUTH_METHOD=${DEFAULT_SMTP_AUTH_METHOD:-PLAIN}
+    depends_on:
+      - db
+      - unified-api
+    restart: unless-stopped
+    networks:
+      - auth-builder_default
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+     #start_period: 40s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '1.0'
+        reservations:
+          memory: 512M
+          cpus: '0.5'
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    container_name: resume_helper_frontend
+    ports:
+      - "${FRONTEND_PORT:-5174}:80"
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - VITE_API_BASE_URL=${VITE_API_BASE_URL:-https://core.sigmatext.ai/ResumeParserAPI/}
+    depends_on:
+      - backend_rp
+    restart: unless-stopped
+    networks:
+      - auth-builder_default
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.25'
+        reservations:
+          memory: 128M
+          cpus: '0.1'
+
+
+volumes:
+  pgdata:
+    driver: local
+
+networks:
+  auth-builder_default:
+    external: true
+
+
+
+
+
